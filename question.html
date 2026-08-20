@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>题目详情 · 考研错题集</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+           background: #f4f5f7; color: #24292f; }
+    .topbar { background: #1f2937; color: #fff; padding: 12px 20px; }
+    .topbar .row { display: flex; align-items: center; gap: 12px; max-width: 900px; margin: 0 auto; }
+    .topbar a { color: #93c5fd; text-decoration: none; font-size: 14px; }
+    .wrap { max-width: 900px; margin: 18px auto; padding: 0 14px; }
+    .card { background: #fff; border-radius: 12px; padding: 18px 22px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .p-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .p-code { font-weight: 700; font-size: 17px; color: #2563eb; }
+    .p-tags { font-size: 13px; color: #6b7280; }
+    .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #e5e7eb; color: #374151; }
+    .q-img { max-width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; margin: 8px 0; cursor: zoom-in; }
+    .q-text { font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
+    .sect-title { font-size: 13px; color: #6b7280; margin: 12px 0 4px; font-weight: 600; }
+    .hide-block { margin-top: 12px; }
+    .hide-block button { padding: 6px 14px; border-radius: 6px; border: 1px solid #d1d5db;
+      background: #fff; cursor: pointer; font-size: 13px; }
+    .hide-body { display: none; margin-top: 8px; }
+    .hide-body.show { display: block; }
+    .ans-value { font-weight: 700; color: #059669; font-size: 16px; }
+    .sol-img { max-width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; margin: 6px 0; }
+    .pager { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 18px 0; }
+    .pager button { padding: 7px 16px; border-radius: 6px; border: 1px solid #d1d5db;
+      background: #fff; cursor: pointer; font-size: 14px; }
+    .pager button:disabled { opacity: 0.4; cursor: default; }
+    .pager .info { font-size: 14px; color: #374151; }
+
+    /* 图片放大查看：点击图片进入，✕ / 点击任意处 / Esc 退出 */
+    .zoom { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 100;
+      display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+    .zoom img { max-width: 96vw; max-height: 94vh; }
+    .zoom .x { position: fixed; top: 14px; right: 18px; color: #fff; font-size: 26px;
+      cursor: pointer; background: rgba(255,255,255,.15); border-radius: 8px;
+      padding: 4px 12px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="row">
+      <a href="index.html">← 返回题目列表</a>
+      <span style="color:#9ca3af;font-size:13px">考研错题集 · 只读快照</span>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="card" id="card"></div>
+    <div class="pager" id="pager"></div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script>
+    const D = window.QUESTION_DATA;
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function chapterTitle(subject, code) {
+      return (D.chapters[subject] && D.chapters[subject][code]) || code;
+    }
+
+    function renderLatex(el, text) {
+      el.textContent = text || "";
+      if (window.renderMathInElement) {
+        try {
+          renderMathInElement(el, {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$", right: "$", display: false },
+              { left: "\\[", right: "\\]", display: true },
+              { left: "\\(", right: "\\)", display: false },
+            ],
+            throwOnError: false,
+          });
+        } catch (e) { /* 忽略渲染错误 */ }
+      }
+    }
+
+    /* 图片放大查看：点击进入，✕ / 点击任意处 / Esc 退出（不再新开标签页） */
+    function bindZoom(img) {
+      img.addEventListener("click", () => {
+        const zoom = document.createElement("div");
+        zoom.className = "zoom";
+        const big = document.createElement("img");
+        big.src = img.src;
+        const x = document.createElement("div");
+        x.className = "x";
+        x.textContent = "✕";
+        zoom.append(big, x);
+        document.body.appendChild(zoom);
+        const close = () => zoom.remove();
+        x.addEventListener("click", close);
+        zoom.addEventListener("click", close);
+        document.addEventListener("keydown", function onKey(e) {
+          if (e.key === "Escape") { close(); document.removeEventListener("keydown", onKey); }
+        });
+      });
+    }
+
+    /* 依据 sessionStorage 里的列表上下文计算上一题/下一题 */
+    function navContext() {
+      try {
+        const raw = sessionStorage.getItem("web_ctx");
+        if (raw) {
+          const ctx = JSON.parse(raw);
+          if (Array.isArray(ctx.codes) && ctx.codes.length) return ctx.codes;
+        }
+      } catch (e) { /* 忽略 */ }
+      return D.problems.map(p => p.code);
+    }
+
+    function render(p, codes) {
+      document.title = `${p.code} · 考研错题集`;
+      const card = document.getElementById("card");
+      card.innerHTML = "";
+
+      const head = document.createElement("div");
+      head.className = "p-head";
+      const stats = p.rc > 0 ? `<span class="badge">练习 ${p.rc} · 正确 ${p.cc}</span>` : "";
+      head.innerHTML = `<span class="p-code">${esc(p.code)}</span>
+        <span class="p-tags">${esc(p.subject)} · ${esc(p.chapter)}
+          ${esc(chapterTitle(p.subject, p.chapter))}</span>
+        ${stats}`;
+      card.appendChild(head);
+
+      if (p.img) {
+        const img = document.createElement("img");
+        img.className = "q-img";
+        img.loading = "lazy";
+        img.src = p.img;
+        img.alt = p.code;
+        bindZoom(img);
+        card.appendChild(img);
+      }
+      if (p.text) {
+        const t = document.createElement("div");
+        t.className = "q-text";
+        renderLatex(t, p.text);
+        card.appendChild(t);
+      }
+
+      // 408 正确答案：默认隐藏
+      if (p.answer) {
+        const block = document.createElement("div");
+        block.className = "hide-block";
+        block.innerHTML = `<button>👁 显示正确答案</button>
+          <span class="ans-value" style="display:none">${esc(p.answer)}</span>`;
+        block.querySelector("button").addEventListener("click", () => {
+          block.querySelector(".ans-value").style.display = "inline";
+          block.querySelector("button").style.display = "none";
+        });
+        card.appendChild(block);
+      }
+
+      // 题解：默认隐藏
+      if (p.sols && p.sols.length) {
+        const block = document.createElement("div");
+        block.className = "hide-block";
+        block.innerHTML = `<button>🧩 查看题解（${p.sols.length}）</button>`;
+        const body = document.createElement("div");
+        body.className = "hide-body";
+        for (const s of p.sols) {
+          if (s.img) {
+            const im = document.createElement("img");
+            im.className = "sol-img";
+            im.loading = "lazy";
+            im.src = s.img;
+            bindZoom(im);
+            body.appendChild(im);
+          }
+          if (s.text) {
+            const t = document.createElement("div");
+            t.className = "q-text";
+            renderLatex(t, s.text);
+            body.appendChild(t);
+          }
+        }
+        block.querySelector("button").addEventListener("click", () => {
+          body.classList.toggle("show");
+          block.querySelector("button").textContent =
+            body.classList.contains("show") ? "🔼 收起题解" : `🧩 查看题解（${p.sols.length}）`;
+        });
+        block.appendChild(body);
+        card.appendChild(block);
+      }
+
+      // 答案（文字）：默认隐藏
+      if (p.ans && p.ans.length) {
+        const block = document.createElement("div");
+        block.className = "hide-block";
+        block.innerHTML = `<button>💡 查看答案（${p.ans.length}）</button>`;
+        const body = document.createElement("div");
+        body.className = "hide-body";
+        for (const a of p.ans) {
+          const t = document.createElement("div");
+          t.className = "q-text";
+          renderLatex(t, a.text);
+          body.appendChild(t);
+        }
+        block.querySelector("button").addEventListener("click", () => {
+          body.classList.toggle("show");
+          block.querySelector("button").textContent =
+            body.classList.contains("show") ? "🔼 收起答案" : `💡 查看答案（${p.ans.length}）`;
+        });
+        block.appendChild(body);
+        card.appendChild(block);
+      }
+
+      if (p.notes) {
+        const st = document.createElement("div");
+        st.className = "sect-title";
+        st.textContent = "笔记";
+        card.appendChild(st);
+        const t = document.createElement("div");
+        t.className = "q-text";
+        t.textContent = p.notes;
+        card.appendChild(t);
+      }
+
+      // 上一题 / 下一题（浏览器返回键同样可退回到列表页）
+      const pager = document.getElementById("pager");
+      pager.innerHTML = "";
+      const idx = codes.indexOf(p.code);
+      const prevBtn = document.createElement("button");
+      prevBtn.textContent = "← 上一题";
+      prevBtn.disabled = idx <= 0;
+      prevBtn.addEventListener("click", () =>
+        location.href = "question.html?code=" + encodeURIComponent(codes[idx - 1]));
+      const info = document.createElement("span");
+      info.className = "info";
+      info.textContent = `第 ${idx + 1} / ${codes.length} 题`;
+      const nextBtn = document.createElement("button");
+      nextBtn.textContent = "下一题 →";
+      nextBtn.disabled = idx < 0 || idx >= codes.length - 1;
+      nextBtn.addEventListener("click", () =>
+        location.href = "question.html?code=" + encodeURIComponent(codes[idx + 1]));
+      pager.append(prevBtn, info, nextBtn);
+    }
+
+    (function boot() {
+      const params = new URLSearchParams(location.search);
+      const code = params.get("code") || "";
+      const p = D.problems.find(x => x.code === code) || D.problems[0];
+      if (!p) {
+        document.getElementById("card").innerHTML =
+          '<div style="color:#9ca3af;text-align:center;padding:40px">未找到题目</div>';
+        return;
+      }
+      const codes = navContext();
+      render(p, codes);
+    })();
+  </script>
+</body>
+</html>
