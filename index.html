@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>考研错题集 · 只读快照</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+           background: #f4f5f7; color: #24292f; }
+    header { background: #1f2937; color: #fff; padding: 14px 20px; position: sticky; top: 0; z-index: 10; }
+    header .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; max-width: 900px; margin: 0 auto; }
+    header h1 { font-size: 17px; margin: 0 12px 0 0; }
+    header select, header input { padding: 6px 10px; border-radius: 6px; border: 1px solid #4b5563;
+      background: #374151; color: #fff; font-size: 14px; }
+    header input::placeholder { color: #9ca3af; }
+    header .meta { font-size: 12px; color: #9ca3af; margin-left: auto; }
+    .wrap { max-width: 900px; margin: 16px auto; padding: 0 14px; }
+    .chapter { margin: 18px 0 8px; font-size: 15px; font-weight: 700; color: #374151;
+      border-left: 4px solid #2563eb; padding-left: 10px; }
+    .chapter small { color: #9ca3af; font-weight: 400; margin-left: 6px; }
+    .q { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px;
+      margin-bottom: 10px; overflow: hidden; }
+    .q-head { display: flex; gap: 8px; align-items: center; padding: 10px 14px; cursor: pointer; }
+    .q-code { font-weight: 700; color: #2563eb; white-space: nowrap; }
+    .q-preview { flex: 1; color: #6b7280; font-size: 13px; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; }
+    .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #e5e7eb; color: #374151; }
+    .badge-ans { background: #dcfce7; color: #166534; }
+    .q-body { display: none; padding: 0 14px 14px; }
+    .q.open .q-body { display: block; }
+    .q-img { max-width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; margin: 8px 0; }
+    .q-text { font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
+    .sect-title { font-size: 13px; color: #6b7280; margin: 10px 0 4px; font-weight: 600; }
+    .ans-reveal { margin-top: 8px; }
+    .ans-reveal button { padding: 5px 12px; border-radius: 6px; border: 1px solid #d1d5db;
+      background: #fff; cursor: pointer; font-size: 13px; }
+    .ans-value { display: none; font-weight: 700; color: #059669; margin-left: 8px; font-size: 15px; }
+    .sol-img { max-width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; margin: 6px 0; }
+    .empty { color: #9ca3af; text-align: center; padding: 40px 0; }
+    footer { text-align: center; color: #9ca3af; font-size: 12px; padding: 20px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <h1>📚 考研错题集</h1>
+      <select id="subject"></select>
+      <input id="search" placeholder="搜索编号 / 题目文字…">
+      <span class="meta" id="meta"></span>
+    </div>
+  </header>
+
+  <div class="wrap" id="list"></div>
+  <footer>静态只读快照 · 数据生成于 <span id="gen-at"></span> · 作答与 AI 请使用完整版应用</footer>
+
+  <script src="data.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script>
+    const D = window.QUESTION_DATA;
+    const list = document.getElementById("list");
+    const subjectSel = document.getElementById("subject");
+    const searchBox = document.getElementById("search");
+    document.getElementById("gen-at").textContent = D.generated_at;
+
+    for (const s of D.subjects) {
+      const o = document.createElement("option");
+      o.value = s; o.textContent = s; subjectSel.appendChild(o);
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function chapterTitle(subject, code) {
+      return (D.chapters[subject] && D.chapters[subject][code]) || code;
+    }
+
+    function renderLatex(el, text) {
+      el.textContent = text || "";
+      if (window.renderMathInElement) {
+        try {
+          renderMathInElement(el, {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$", right: "$", display: false },
+              { left: "\\[", right: "\\]", display: true },
+              { left: "\\(", right: "\\)", display: false },
+            ],
+            throwOnError: false,
+          });
+        } catch (e) { /* 忽略渲染错误 */ }
+      }
+    }
+
+    function buildProblem(p) {
+      const div = document.createElement("div");
+      div.className = "q";
+
+      const preview = p.text.split("\n")[0] || "（无文字，看图）";
+      const stats = p.rc > 0 ? `<span class="badge">练习 ${p.rc} · 正确 ${p.cc}</span>` : "";
+      const ansBadge = p.answer ? `<span class="badge badge-ans">答案已含</span>` : "";
+      const head = document.createElement("div");
+      head.className = "q-head";
+      head.innerHTML = `<span class="q-code">${esc(p.code)}</span>
+        <span class="q-preview">${esc(preview)}</span>
+        ${stats}${ansBadge}`;
+      head.addEventListener("click", () => div.classList.toggle("open"));
+      div.appendChild(head);
+
+      const body = document.createElement("div");
+      body.className = "q-body";
+
+      if (p.img) {
+        const img = document.createElement("img");
+        img.className = "q-img";
+        img.loading = "lazy";
+        img.src = p.img;
+        img.alt = p.code;
+        img.addEventListener("click", () => window.open(p.img, "_blank"));
+        body.appendChild(img);
+      }
+      if (p.text) {
+        const t = document.createElement("div");
+        t.className = "q-text";
+        renderLatex(t, p.text);
+        body.appendChild(t);
+      }
+      if (p.answer) {
+        const wrap = document.createElement("div");
+        wrap.className = "ans-reveal";
+        wrap.innerHTML = `<button>👁 显示答案</button><span class="ans-value">${esc(p.answer)}</span>`;
+        wrap.querySelector("button").addEventListener("click", () => {
+          const v = wrap.querySelector(".ans-value");
+          v.style.display = "inline";
+        });
+        body.appendChild(wrap);
+      }
+      if (p.sols && p.sols.length) {
+        const st = document.createElement("div");
+        st.className = "sect-title";
+        st.textContent = `题解（${p.sols.length}）`;
+        body.appendChild(st);
+        for (const s of p.sols) {
+          if (s.img) {
+            const im = document.createElement("img");
+            im.className = "sol-img";
+            im.loading = "lazy";
+            im.src = s.img;
+            body.appendChild(im);
+          }
+          if (s.text) {
+            const t = document.createElement("div");
+            t.className = "q-text";
+            renderLatex(t, s.text);
+            body.appendChild(t);
+          }
+        }
+      }
+      if (p.ans && p.ans.length) {
+        const st = document.createElement("div");
+        st.className = "sect-title";
+        st.textContent = `答案（${p.ans.length}）`;
+        body.appendChild(st);
+        for (const a of p.ans) {
+          const t = document.createElement("div");
+          t.className = "q-text";
+          renderLatex(t, a.text);
+          body.appendChild(t);
+        }
+      }
+      if (p.notes) {
+        const st = document.createElement("div");
+        st.className = "sect-title";
+        st.textContent = "笔记";
+        body.appendChild(st);
+        const t = document.createElement("div");
+        t.className = "q-text";
+        t.textContent = p.notes;
+        body.appendChild(t);
+      }
+      div.appendChild(body);
+      return div;
+    }
+
+    function render() {
+      const subject = subjectSel.value;
+      const kw = searchBox.value.trim().toLowerCase();
+      list.innerHTML = "";
+      const items = D.problems.filter(p => {
+        if (subject !== "全部" && p.subject !== subject) return false;
+        if (kw && !(p.code.toLowerCase().includes(kw) || p.text.toLowerCase().includes(kw))) return false;
+        return true;
+      });
+      document.getElementById("meta").textContent = `共 ${items.length} 题 · 快照总量 ${D.total}`;
+      if (!items.length) {
+        list.innerHTML = '<div class="empty">没有匹配的题目</div>';
+        return;
+      }
+      let lastChapter = null;
+      for (const p of items) {
+        const chKey = `${p.subject}|${p.chapter}`;
+        if (chKey !== lastChapter) {
+          lastChapter = chKey;
+          const h = document.createElement("div");
+          h.className = "chapter";
+          h.innerHTML = `${esc(p.chapter)} ${esc(chapterTitle(p.subject, p.chapter))}
+            <small>${esc(p.subject)}</small>`;
+          list.appendChild(h);
+        }
+        list.appendChild(buildProblem(p));
+      }
+    }
+
+    subjectSel.addEventListener("change", render);
+    searchBox.addEventListener("input", () => {
+      clearTimeout(searchBox._t);
+      searchBox._t = setTimeout(render, 250);
+    });
+    render();
+  </script>
+</body>
+</html>
